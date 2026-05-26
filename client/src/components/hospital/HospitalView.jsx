@@ -37,11 +37,11 @@ const BSW_MEDS = [
   { name: '0.9% sodium chloride (NaCl)', dosage: 15,   unit: 'mL',       purpose: 'NS · IV as needed' },
 ]
 
-function dayCount(admissionDate) {
+function dayCount(admissionDate, dischargeDate) {
   const start = new Date(admissionDate + 'T00:00:00')
-  const now = new Date()
-  now.setHours(0, 0, 0, 0)
-  return Math.max(1, Math.round((now - start) / 86400000) + 1)
+  const end = dischargeDate ? new Date(dischargeDate + 'T00:00:00') : new Date()
+  end.setHours(0, 0, 0, 0)
+  return Math.max(1, Math.round((end - start) / 86400000) + 1)
 }
 
 function fmtDate(dateStr) {
@@ -60,12 +60,12 @@ function fmtTime(ts) {
   return `${hour}:${mStr} ${ampm}`
 }
 
-function getDaySlots(admissionDate) {
+function getDaySlots(admissionDate, dischargeDate) {
   const slots = []
   const start = new Date(admissionDate + 'T00:00:00')
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  for (let d = new Date(today); d >= start; d.setDate(d.getDate() - 1)) {
+  const end = dischargeDate ? new Date(dischargeDate + 'T00:00:00') : new Date()
+  end.setHours(0, 0, 0, 0)
+  for (let d = new Date(end); d >= start; d.setDate(d.getDate() - 1)) {
     slots.push(d.toISOString().slice(0, 10))
   }
   return slots
@@ -460,8 +460,8 @@ function DaySlot({ dateStr, log, onClick, admissionDate }) {
 }
 
 function ActiveStaySection({ stay, onEdit, onDayClick }) {
-  const day = dayCount(stay.admissionDate)
-  const slots = getDaySlots(stay.admissionDate)
+  const day = dayCount(stay.admissionDate, stay.dischargeDate)
+  const slots = getDaySlots(stay.admissionDate, stay.dischargeDate)
   const logsByDate = Object.fromEntries((stay.dailyLogs || []).map(l => [l.date, l]))
 
   return (
@@ -475,7 +475,7 @@ function ActiveStaySection({ stay, onEdit, onDayClick }) {
             </div>
             <div className="hospital-stay-meta">
               Admitted {fmtDate(stay.admissionDate)}
-              {stay.department ? ` · ${stay.department}` : ''}
+              {stay.dischargeDate ? ` · Discharged ${fmtDate(stay.dischargeDate)}` : stay.department ? ` · ${stay.department}` : ''}
             </div>
             {stay.reason && <div className="hospital-stay-reason">{stay.reason}</div>}
           </div>
@@ -1141,7 +1141,7 @@ Use flag values: "N"=normal, "H"=high, "L"=low, "C"=critical. Only numeric value
               <div className="hospital-overview-heading">Stay overview</div>
               <div className="hospital-overview-stats">
                 <div className="hospital-overview-stat" style={{ flex: 'none', width: '100%' }}>
-                  <span className="hospital-overview-val">{dayCount(activeStay.admissionDate)}</span>
+                  <span className="hospital-overview-val">{dayCount(activeStay.admissionDate, activeStay.dischargeDate)}</span>
                   <span className="hospital-overview-label">days admitted</span>
                 </div>
               </div>

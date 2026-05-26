@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { saveHospitalStay, dischargeHospitalStay } from '../../lib/firestore'
+import { saveHospitalStay } from '../../lib/firestore'
 import { todayStr } from '../../lib/medUtils'
 
 const EMPTY = {
@@ -7,13 +7,13 @@ const EMPTY = {
   department: '',
   reason: '',
   admissionDate: todayStr(),
+  dischargeDate: '',
   person: 'dad',
 }
 
 export default function HospitalStayModal({ stay, onClose }) {
   const [fields, setFields] = useState(EMPTY)
   const [saving, setSaving] = useState(false)
-  const [discharging, setDischarging] = useState(false)
 
   useEffect(() => {
     if (stay) {
@@ -22,6 +22,7 @@ export default function HospitalStayModal({ stay, onClose }) {
         department: stay.department || '',
         reason: stay.reason || '',
         admissionDate: stay.admissionDate || todayStr(),
+        dischargeDate: stay.dischargeDate || '',
         person: stay.person || 'dad',
       })
     }
@@ -39,18 +40,6 @@ export default function HospitalStayModal({ stay, onClose }) {
       onClose()
     } finally {
       setSaving(false)
-    }
-  }
-
-  async function handleDischarge() {
-    if (!stay?.id) return
-    if (!confirm('Mark this stay as discharged today?')) return
-    setDischarging(true)
-    try {
-      await dischargeHospitalStay(stay.id)
-      onClose()
-    } finally {
-      setDischarging(false)
     }
   }
 
@@ -99,6 +88,41 @@ export default function HospitalStayModal({ stay, onClose }) {
           />
         </div>
 
+        {stay && (
+          <div className="fr">
+            <label>Discharge date</label>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="date"
+                value={fields.dischargeDate}
+                min={fields.admissionDate || undefined}
+                onChange={e => set('dischargeDate', e.target.value)}
+                style={{ flex: 1 }}
+              />
+              {!fields.dischargeDate && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ whiteSpace: 'nowrap', fontSize: 13 }}
+                  onClick={() => set('dischargeDate', todayStr())}
+                >
+                  Set today
+                </button>
+              )}
+              {fields.dischargeDate && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ whiteSpace: 'nowrap', fontSize: 13 }}
+                  onClick={() => set('dischargeDate', '')}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="fr">
           <label>Patient</label>
           <div className="person-filter" style={{ marginTop: 4 }}>
@@ -115,27 +139,15 @@ export default function HospitalStayModal({ stay, onClose }) {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', marginTop: 20 }}>
-          {stay && !stay.dischargeDate && (
-            <button
-              className="btn-ghost"
-              style={{ color: 'var(--red)' }}
-              onClick={handleDischarge}
-              disabled={discharging}
-            >
-              {discharging ? 'Discharging…' : 'Discharge today'}
-            </button>
-          )}
-          <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
-            <button className="btn-ghost" onClick={onClose}>Cancel</button>
-            <button
-              className="btn-add"
-              onClick={handleSave}
-              disabled={saving || !fields.hospital.trim()}
-            >
-              {saving ? 'Saving…' : stay ? 'Save' : 'Admit'}
-            </button>
-          </div>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 20 }}>
+          <button className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button
+            className="btn-add"
+            onClick={handleSave}
+            disabled={saving || !fields.hospital.trim()}
+          >
+            {saving ? 'Saving…' : stay ? 'Save' : 'Admit'}
+          </button>
         </div>
       </div>
     </div>
