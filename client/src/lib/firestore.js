@@ -454,25 +454,30 @@ export function exportJSON(meds) {
 
 export async function saveHospitalStay(fields, editId) {
   const id = editId || newId()
-  const stay = {
-    id,
-    person: fields.person || 'dad',
-    hospital: fields.hospital || '',
-    department: fields.department || '',
-    reason: fields.reason || '',
-    admissionDate: fields.admissionDate || todayStr(),
-    dischargeDate: fields.dischargeDate ?? null,
-    dailyLogs: fields.dailyLogs || [],
-    updatedAt: new Date().toISOString(),
+  const updatedAt = new Date().toISOString()
+  if (editId) {
+    await updateDoc(doc(db, 'hospitalStays', id), {
+      person: fields.person || 'dad',
+      hospital: fields.hospital || '',
+      department: fields.department || '',
+      reason: fields.reason || '',
+      admissionDate: fields.admissionDate || todayStr(),
+      dischargeDate: fields.dischargeDate || null,
+      updatedAt,
+    })
+  } else {
+    await setDoc(doc(db, 'hospitalStays', id), {
+      id,
+      person: fields.person || 'dad',
+      hospital: fields.hospital || '',
+      department: fields.department || '',
+      reason: fields.reason || '',
+      admissionDate: fields.admissionDate || todayStr(),
+      dischargeDate: null,
+      dailyLogs: [],
+      updatedAt,
+    })
   }
-  await setDoc(doc(db, 'hospitalStays', id), stay)
-}
-
-export async function dischargeHospitalStay(id) {
-  await updateDoc(doc(db, 'hospitalStays', id), {
-    dischargeDate: todayStr(),
-    updatedAt: new Date().toISOString(),
-  })
 }
 
 export async function saveDailyLog(stayId, log, existingLog) {
