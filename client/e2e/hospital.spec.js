@@ -210,3 +210,96 @@ test.describe('hospital stay', () => {
     await expect(medContainer(page).locator('.stay-med-name', { hasText: 'should not save' })).not.toBeVisible();
   });
 });
+
+// ── Past stays ─────────────────────────────────────────────────────────────
+
+const FIRESTORE_DOCS = 'http://localhost:8080/v1/projects/dad-med-tracker/databases/(default)/documents';
+
+function toValue(v) {
+  if (v === null) return { nullValue: null };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toValue) } };
+  if (typeof v === 'object') return { mapValue: { fields: toFields(v) } };
+  if (typeof v === 'number') return { doubleValue: v };
+  return { stringValue: v };
+}
+
+function toFields(obj) {
+  return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, toValue(v)]));
+}
+
+test.describe('past hospital stay', () => {
+  let id;
+  let hospital;
+
+  test.beforeEach(async ({ page, request }, testInfo) => {
+    id = `e2e-past-${testInfo.project.name}-${Date.now()}-${testInfo.workerIndex}`;
+    hospital = `[e2e] Past ${id}`;
+    const res = await request.patch(`${FIRESTORE_DOCS}/hospitalStays/${id}`, {
+      headers: { Authorization: 'Bearer owner' },
+      data: { fields: toFields({
+        id,
+        person: 'dad',
+        hospital,
+        department: 'Oncology',
+        reason: 'Pneumonia treatment',
+        admissionDate: '2026-01-10',
+        dischargeDate: '2026-01-13',
+        dailyLogs: [
+          { id: 'l1', date: '2026-01-13', notes: 'Line one\nLine two\nLine three\nLine four\nLast line of notes', careTeam: 'Dr. Huynh', aiSummary: 'Cleared to go home.' },
+          { id: 'l2', date: '2026-01-10', drNotes: 'Older format note' },
+        ],
+        medLogs: [{ id: 'm1', stayMedId: 's1', name: 'Cefepime', dosage: 2, unit: 'g', date: '2026-01-12', timestamp: '2026-01-12T09:30' }],
+        stayMeds: [{ id: 's1', name: 'Cefepime', brandName: 'Maxipime', dosage: 2, unit: 'g', purpose: 'infection' }],
+        stayTeam: [{ id: 't1', name: 'Dr. Stay Lead', role: 'Hospitalist' }],
+        doctorNotes: [{ id: 'd1', date: '2026-01-12', noteType: 'Progress note', author: 'Dr. Patel', interpretation: 'Lungs improving.' }],
+        testResults: [{ id: 'r1', date: '2026-01-09', testName: 'CBC', interpretation: 'White count elevated.', labValues: [{ name: 'WBC', value: 14, unit: 'K/uL', refLow: 4, refHigh: 11, flag: 'H' }] }],
+        treatmentSummary: { updatedAt: '2026-01-13T12:00:00Z', problems: [{ problem: 'Pneumonia', summary: 'Finish antibiotics at home.' }] },
+      }) },
+    });
+    expect(res.ok()).toBe(true);
+    await goToHospital(page);
+    await page.locator('.past-stay-header:visible', { hasText: hospital }).click();
+    await expect(page.locator('.past-stay-panel')).toBeVisible();
+  });
+
+  test.afterEach(async ({ request }) => {
+    await request.delete(`${FIRESTORE_DOCS}/hospitalStays/${id}`, { headers: { Authorization: 'Bearer owner' } });
+  });
+
+  test('lists every day, including days with no daily log', async ({ page }) => {
+    const days = page.locator('.past-day');
+    await expect(days).toHaveCount(5); // four stay days + a result dated before admission
+    await expect(days.nth(0)).toContainText('Day 4');
+    await expect(days.nth(1)).toContainText('1 dose · 1 doctor note');
+    await expect(days.nth(2)).toContainText('Nothing recorded');
+    await expect(days.nth(3)).toContainText('Older format note');
+    await expect(days.nth(4)).toContainText('1 test result');
+    await expect(days.nth(4)).not.toContainText('Day');
+  });
+
+  test('opening a day shows its full details, read-only', async ({ page }) => {
+    const panel = page.locator('.past-stay-panel');
+    const days = page.locator('.past-day');
+    for (const i of [0, 1, 4]) await days.nth(i).locator('.day-slot').click();
+
+    await expect(days.nth(0)).toContainText('Cleared to go home.');
+    await expect(days.nth(0)).toContainText('Dr. Huynh');
+    const notes = days.nth(0).locator('.past-day-text', { hasText: 'Last line of notes' });
+    expect(await notes.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true); // not clipped
+
+    await expect(days.nth(1)).toContainText('9:30 AM');
+    await expect(days.nth(1)).toContainText('Cefepime · 2 g');
+    await expect(days.nth(1)).toContainText('Lungs improving.');
+    await expect(days.nth(4)).toContainText('White count elevated.');
+    await expect(days.nth(4)).toContainText('WBC');
+
+    await expect(panel).toContainText('Finish antibiotics at home.');
+    await expect(panel).toContainText('Maxipime');
+    await expect(panel).toContainText('Dr. Stay Lead');
+    await expect(panel.getByRole('button', { name: /delete|remove|regenerate/i })).toHaveCount(0);
+    await expect(panel.locator('textarea, input')).toHaveCount(0);
+
+    await panel.getByRole('button', { name: 'Close' }).click();
+    await expect(panel).not.toBeVisible();
+  });
+});

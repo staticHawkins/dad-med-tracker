@@ -2385,7 +2385,22 @@ tbody tr:hover{background:rgba(50,20,20,.028)}
 .past-stay-reason{font-size:13px;opacity:.65;padding:0 16px 12px}
 .past-stay-chevron{font-size:18px;opacity:.4;transition:transform .2s;display:inline-block}
 .past-stay-chevron.open{transform:rotate(90deg)}
-.past-stay-body{border-top:1px solid var(--border)}
+.past-stays-section--mobile{display:none}
+@media(max-width:767px){.past-stays-section--mobile{display:block;margin-top:20px}}
+.past-stay-panel{max-width:640px}
+.past-stay-header,.past-day .day-slot,.past-stay-panel .treatment-plan-header{font-family:inherit;color:var(--text)}
+.past-stay-panel .past-stay-reason{padding:0}
+.past-stay-section-title{font-size:13px;font-weight:700;margin:24px 0 8px}
+.past-days-list{border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.past-day+.past-day{border-top:1px solid var(--border)}
+.past-day-none{font-size:12px;color:var(--text3)}
+.past-day-counts{font-size:12px;color:var(--text2);margin-top:4px}
+.past-day-body{display:flex;flex-direction:column;gap:16px;padding:2px 16px 16px}
+.past-day-log{display:flex;flex-direction:column;gap:16px}
+.past-day-heading{font-size:12px;font-weight:700;color:var(--text2);margin-bottom:4px}
+.past-day-text{font-size:14px;line-height:1.6;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+.past-stay-list-row{padding:9px 0;border-top:1px solid var(--border)}
+.past-stay-trends{margin-top:24px}
 
 /* ── Hospital med log sidebar card ── */
 .hospital-medlog-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
