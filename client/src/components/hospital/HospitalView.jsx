@@ -112,7 +112,7 @@ function LabValuesDisplay({ labValues }) {
   )
 }
 
-function DocCard({ doc, isNote, stayId, onAfterDelete }) {
+function DocCard({ doc, isNote, stayId, onAfterDelete, readOnly = false }) {
   const [expanded, setExpanded] = useState(false)
   const [showRaw, setShowRaw] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -158,14 +158,16 @@ function DocCard({ doc, isNote, stayId, onAfterDelete }) {
               PDF
             </a>
           )}
-          <button
-            className="stay-med-delete-btn"
-            onClick={handleDelete}
-            disabled={deleting}
-            aria-label="Delete"
-          >
-            {deleting ? '…' : '✕'}
-          </button>
+          {!readOnly && (
+            <button
+              className="stay-med-delete-btn"
+              onClick={handleDelete}
+              disabled={deleting}
+              aria-label="Delete"
+            >
+              {deleting ? '…' : '✕'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -359,12 +361,12 @@ function legacyParseTreatmentSummary(content) {
   })
 }
 
-function TreatmentSummaryCard({ stay, onRegenerate, regenerating }) {
+function TreatmentSummaryCard({ stay, onRegenerate, regenerating, readOnly = false }) {
   const [open, setOpen] = useState(true)
   const hasDocuments = (stay.doctorNotes?.length || 0) + (stay.testResults?.length || 0) > 0
   const summary = stay.treatmentSummary
 
-  if (!hasDocuments) return null
+  if (readOnly ? !summary : !hasDocuments) return null
 
   const problems = summary?.problems
     ?? (summary?.content ? legacyParseTreatmentSummary(summary.content) : null)
@@ -387,13 +389,15 @@ function TreatmentSummaryCard({ stay, onRegenerate, regenerating }) {
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span
-            className="treatment-plan-regen"
-            onClick={e => { e.stopPropagation(); onRegenerate() }}
-            style={{ pointerEvents: regenerating ? 'none' : 'auto', opacity: regenerating ? 0.4 : 1 }}
-          >
-            {regenerating ? 'Updating…' : summary ? 'Regenerate' : 'Generate'}
-          </span>
+          {!readOnly && (
+            <span
+              className="treatment-plan-regen"
+              onClick={e => { e.stopPropagation(); onRegenerate() }}
+              style={{ pointerEvents: regenerating ? 'none' : 'auto', opacity: regenerating ? 0.4 : 1 }}
+            >
+              {regenerating ? 'Updating…' : summary ? 'Regenerate' : 'Generate'}
+            </span>
+          )}
           <span className={`daily-log-ai-chevron${open ? ' open' : ''}`}>›</span>
         </div>
       </button>
@@ -935,47 +939,127 @@ function MobileMedSection({ stayMeds = [], medLogs = [], stayId }) {
   )
 }
 
-function PastStayCard({ stay }) {
+function groupByDate(items = []) {
+  const groups = {}
+  for (const item of items) (groups[item.date || ''] ||= []).push(item)
+  return groups
+}
+
+// Every day of the stay, newest first, plus any other dates that have records
+// (e.g. a result dated before admission). Undated records come last.
+function getPastStayDays(stay) {
+  const logs = groupByDate(stay.dailyLogs)
+  const meds = groupByDate(stay.medLogs)
+  const notes = groupByDate(stay.doctorNotes)
+  const results = groupByDate(stay.testResults)
+  const dates = new Set([
+    ...getDaySlots(stay.admissionDate, stay.dischargeDate),
+    ...[logs, meds, notes, results].flatMap(Object.keys),
+  ])
+  return [...dates].sort((a, b) => b.localeCompare(a)).map(date => ({
+    date,
+    dayNum: date >= stay.admissionDate && date <= stay.dischargeDate ? dayCount(stay.admissionDate, date) : null,
+    logs: logs[date] || [],
+    meds: [...(meds[date] || [])].sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || '')),
+    notes: notes[date] || [],
+    results: results[date] || [],
+  }))
+}
+
+function plural(n, word) {
+  return `${n} ${word}${n !== 1 ? 's' : ''}`
+}
+
+function PastStayDay({ day }) {
   const [open, setOpen] = useState(false)
-  const logs = [...(stay.dailyLogs || [])].sort((a, b) => b.date.localeCompare(a.date))
+  const { date, dayNum, logs, meds, notes, results } = day
+  const counts = [
+    meds.length > 0 && plural(meds.length, 'dose'),
+    notes.length > 0 && plural(notes.length, 'doctor note'),
+    results.length > 0 && plural(results.length, 'test result'),
+  ].filter(Boolean).join(' · ')
+  const isEmpty = logs.length === 0 && !counts
+  const preview = logs.map(l => l.notes || l.drNotes || l.aiSummary).find(Boolean)
+
+  const label = (
+    <span className="day-slot-label">
+      {date ? fmtDate(date) : 'No date'}
+      {dayNum !== null && <span className="day-slot-day-num"> · Day {dayNum}</span>}
+    </span>
+  )
+
+  if (isEmpty) {
+    return (
+      <div className="past-day day-slot day-slot-empty day-slot-readonly">
+        <div className="day-slot-header">
+          {label}
+          <span className="past-day-none">Nothing recorded</span>
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <div className="past-stay-card">
-      <button className="past-stay-header" onClick={() => setOpen(o => !o)}>
-        <div className="past-stay-header-left">
-          <PersonChip person={stay.person} />
-          <div>
-            <div className="past-stay-title">{stay.hospital || 'Hospital'}</div>
-            <div className="past-stay-meta">
-              {fmtDate(stay.admissionDate)} – {fmtDate(stay.dischargeDate)}
-              {stay.department ? ` · ${stay.department}` : ''}
-            </div>
-          </div>
+    <div className="past-day">
+      <button className="day-slot day-slot-filled" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        <div className="day-slot-header">
+          {label}
+          <span className={`past-stay-chevron${open ? ' open' : ''}`}>›</span>
         </div>
-        <span className={`past-stay-chevron${open ? ' open' : ''}`}>›</span>
+        {!open && (
+          <div className="day-slot-content">
+            {preview && <div className="day-slot-notes">{preview}</div>}
+            {counts && <div className="past-day-counts">{counts}</div>}
+          </div>
+        )}
       </button>
       {open && (
-        <div className="past-stay-body">
-          {stay.reason && <div className="past-stay-reason">{stay.reason}</div>}
-          {logs.length === 0 ? (
-            <div className="hospital-empty">No logs recorded for this stay.</div>
-          ) : (
-            <div className="daily-logs-list">
-              {logs.map(log => (
-                <div key={log.id} className="day-slot day-slot-filled day-slot-readonly">
-                  <div className="day-slot-header">
-                    <span className="day-slot-label">{fmtDate(log.date)}</span>
-                  </div>
-                  <div className="day-slot-content">
-                    {log.notes && <div className="day-slot-notes">{log.notes}</div>}
-                    {log.careTeam && (
-                      <div className="day-slot-careteam">
-                        <span className="day-slot-careteam-label">Care team</span> {log.careTeam}
-                      </div>
-                    )}
-                  </div>
+        <div className="past-day-body">
+          {logs.map(log => (
+            <div key={log.id} className="past-day-log">
+              {log.aiSummary && (
+                <div>
+                  <div className="past-day-heading">AI summary</div>
+                  <div className="past-day-text">{log.aiSummary}</div>
                 </div>
-              ))}
+              )}
+              {(log.notes || log.drNotes) && (
+                <div>
+                  <div className="past-day-heading">Daily notes</div>
+                  <div className="past-day-text">{log.notes || log.drNotes}</div>
+                </div>
+              )}
+              {log.careTeam && (
+                <div>
+                  <div className="past-day-heading">Care team</div>
+                  <div className="past-day-text">{log.careTeam}</div>
+                </div>
+              )}
+            </div>
+          ))}
+          {meds.length > 0 && (
+            <div>
+              <div className="past-day-heading">Medications given</div>
+              <div className="daily-log-meds-list">
+                {meds.map(m => (
+                  <div key={m.id} className="daily-log-med-row">
+                    <span className="daily-log-med-time">{fmtTime(m.timestamp)}</span>
+                    <span className="daily-log-med-name">{m.name}{m.dosage ? ` · ${m.dosage} ${m.unit}` : ''}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {notes.length > 0 && (
+            <div>
+              <div className="past-day-heading">Doctor notes</div>
+              {notes.map(n => <DocCard key={n.id} doc={n} isNote readOnly />)}
+            </div>
+          )}
+          {results.length > 0 && (
+            <div>
+              <div className="past-day-heading">Test results</div>
+              {results.map(r => <DocCard key={r.id} doc={r} isNote={false} readOnly />)}
             </div>
           )}
         </div>
@@ -984,7 +1068,105 @@ function PastStayCard({ stay }) {
   )
 }
 
+function PastStayPanel({ stay, onClose }) {
+  const days = getPastStayDays(stay)
+  const stayMeds = [...(stay.stayMeds || [])].sort((a, b) => a.name.localeCompare(b.name))
+  const team = stay.stayTeam || []
+
+  return (
+    <div className="right-panel-bg" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="right-panel past-stay-panel" role="dialog" aria-modal="true" aria-label="Past hospital stay">
+        <div className="right-panel-header">
+          <div className="past-stay-header-left">
+            <PersonChip person={stay.person} />
+            <div>
+              <div className="sheet-title">{stay.hospital || 'Hospital'}</div>
+              <div className="past-stay-meta">
+                {fmtDate(stay.admissionDate)} – {fmtDate(stay.dischargeDate)}
+                {stay.department ? ` · ${stay.department}` : ''}
+              </div>
+            </div>
+          </div>
+          <button className="note-close-btn" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+        <div className="right-panel-body">
+          {stay.reason && <div className="past-stay-reason">{stay.reason}</div>}
+
+          <div className="past-stay-section-title">Day by day</div>
+          <div className="past-days-list">
+            {days.map(day => <PastStayDay key={day.date || 'undated'} day={day} />)}
+          </div>
+
+          <TreatmentSummaryCard stay={stay} readOnly />
+
+          {stayMeds.length > 0 && (
+            <>
+              <div className="past-stay-section-title">Medications this stay</div>
+              {stayMeds.map(med => (
+                <div key={med.id} className="past-stay-list-row">
+                  <div className="stay-med-name">
+                    {med.name}
+                    {med.brandName && <span className="stay-med-brand"> ({med.brandName})</span>}
+                  </div>
+                  <div className="stay-med-meta">
+                    {[med.dosage ? `${med.dosage} ${med.unit}` : '', med.purpose].filter(Boolean).join(' · ')}
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
+
+          {team.length > 0 && (
+            <>
+              <div className="past-stay-section-title">Care team</div>
+              {team.map(m => (
+                <div key={m.id} className="past-stay-list-row">
+                  <div className="stay-team-member-name">{m.name}</div>
+                  {m.role && <div className="stay-team-member-role">{m.role}</div>}
+                </div>
+              ))}
+            </>
+          )}
+
+          {stay.testResults?.length > 0 && (
+            <div className="past-stay-trends">
+              <LabTrendsPanel testResults={stay.testResults} />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PastStaysSection({ stays, onOpen, className = '' }) {
+  if (stays.length === 0) return null
+  return (
+    <div className={`past-stays-section ${className}`}>
+      <div className="past-stays-heading">Past stays</div>
+      {stays.map(stay => (
+        <div key={stay.id} className="past-stay-card">
+          <button className="past-stay-header" onClick={() => onOpen(stay.id)}>
+            <div className="past-stay-header-left">
+              <PersonChip person={stay.person} />
+              <div>
+                <div className="past-stay-title">{stay.hospital || 'Hospital'}</div>
+                <div className="past-stay-meta">
+                  {fmtDate(stay.admissionDate)} – {fmtDate(stay.dischargeDate)}
+                  {stay.department ? ` · ${stay.department}` : ''}
+                </div>
+              </div>
+            </div>
+            <span className="past-stay-chevron">›</span>
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export default function HospitalView({ stays, activeStay }) {
+  const [openPastStayId, setOpenPastStayId] = useState(null)
   const [stayModalOpen, setStayModalOpen] = useState(false)
   const [editingStay, setEditingStay] = useState(null)
   const [logModalOpen, setLogModalOpen] = useState(false)
@@ -1006,6 +1188,7 @@ export default function HospitalView({ stays, activeStay }) {
   }, [activeStay?.treatmentSummary?.updatedAt])
 
   const pastStays = stays.filter(s => !!s.dischargeDate)
+  const openPastStay = pastStays.find(s => s.id === openPastStayId)
   const medLogs = activeStay?.medLogs || []
   const stayMeds = activeStay?.stayMeds || []
   const doctorNotes = [...(activeStay?.doctorNotes || [])].sort((a, b) => b.date.localeCompare(a.date))
@@ -1165,12 +1348,7 @@ Use flag values: "N"=normal, "H"=high, "L"=low, "C"=critical. Only numeric value
           )}
           {activeStay && <StayTeamSection stay={activeStay} />}
           {activeStay && <StayMedsSidebar stayMeds={stayMeds} medLogs={medLogs} stayId={activeStay.id} />}
-          {pastStays.length > 0 && (
-            <div className="past-stays-section">
-              <div className="past-stays-heading">Past stays</div>
-              {pastStays.map(s => <PastStayCard key={s.id} stay={s} />)}
-            </div>
-          )}
+          <PastStaysSection stays={pastStays} onOpen={setOpenPastStayId} />
         </aside>
 
         {/* Col 2 — center: daily timeline + treatment plan */}
@@ -1190,6 +1368,8 @@ Use flag values: "N"=normal, "H"=high, "L"=low, "C"=critical. Only numeric value
           {activeStay && (
             <MobileMedSection stayMeds={stayMeds} medLogs={medLogs} stayId={activeStay.id} />
           )}
+          {/* The aside is hidden on mobile, so past stays are repeated here */}
+          <PastStaysSection stays={pastStays} onOpen={setOpenPastStayId} className="past-stays-section--mobile" />
         </div>
 
         {/* Col 3 — docs: notes + results */}
@@ -1277,6 +1457,10 @@ Use flag values: "N"=normal, "H"=high, "L"=low, "C"=critical. Only numeric value
           </div>
         )}
       </div>
+
+      {openPastStay && (
+        <PastStayPanel key={openPastStay.id} stay={openPastStay} onClose={() => setOpenPastStayId(null)} />
+      )}
 
       {stayModalOpen && (
         <HospitalStayModal
